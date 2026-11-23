@@ -93,13 +93,83 @@ class PasswordTest extends TestCase
 
         $this->get(route('inventory.stocks.index'));                  // tujuan awal → diminta login
         $this->post('/login', ['username' => 'baru_login', 'password' => 'password']);
+        // Akun wajib ganti TIDAK diminta password lama (HF-007)
         $this->put(route('akun.password.update'), [
-            'current_password' => 'password', 'password' => 'PilihanSaya99', 'password_confirmation' => 'PilihanSaya99',
+            'password' => 'PilihanSaya99', 'password_confirmation' => 'PilihanSaya99',
         ])->assertRedirect(route('inventory.stocks.index'));
 
         $this->assertFalse($u->fresh()->wajib_ganti_password);
         // (Dashboard memakai fungsi MySQL DAY() — tidak bisa dirender di SQLite test.)
         $this->get(route('master.ingredients.index'))->assertOk();
+    }
+
+    // ── 2b. Halaman wajib ganti (HF-007) ───────────────────────────────────
+
+    public function test_akun_wajib_ganti_bisa_menyimpan_tanpa_password_lama(): void
+    {
+        $u = User::factory()->wajibGantiPassword()->create();
+
+        $this->actingAs($u)->put(route('akun.password.update'), [
+            'password' => 'PilihanSaya99', 'password_confirmation' => 'PilihanSaya99',
+        ])->assertSessionHasNoErrors()->assertSessionHas('success', 'Password berhasil diganti.');
+
+        $u->refresh();
+        $this->assertTrue(Hash::check('PilihanSaya99', $u->password));
+        $this->assertFalse($u->wajib_ganti_password);
+    }
+
+    public function test_akun_wajib_ganti_ditolak_bila_password_baru_sama_dengan_password_sementara(): void
+    {
+        $u = User::factory()->wajibGantiPassword()->create(['password' => Hash::make('Sementara8')]);
+
+        $this->actingAs($u)->put(route('akun.password.update'), [
+            'password' => 'Sementara8', 'password_confirmation' => 'Sementara8',
+        ])->assertSessionHasErrors(['password' => 'Password baru harus berbeda dari password sementara.']);
+
+        $u->refresh();
+        $this->assertTrue($u->wajib_ganti_password, 'tetap wajib ganti');
+        $this->assertTrue(Hash::check('Sementara8', $u->password));
+    }
+
+    public function test_akun_wajib_ganti_tetap_harus_minimal_8_dan_sama_dengan_konfirmasi(): void
+    {
+        $u = User::factory()->wajibGantiPassword()->create();
+        $kirim = fn (array $d) => $this->actingAs($u)->put(route('akun.password.update'), $d);
+
+        $kirim(['password' => 'pendek', 'password_confirmation' => 'pendek'])
+            ->assertSessionHasErrors(['password' => 'Password baru minimal 8 karakter.']);
+        $kirim(['password' => 'PilihanSaya99', 'password_confirmation' => 'BedaLagi88'])
+            ->assertSessionHasErrors(['password' => 'Konfirmasi password baru tidak sama.']);
+        $this->assertTrue($u->fresh()->wajib_ganti_password);
+    }
+
+    public function test_halaman_wajib_ganti_mandiri_tanpa_sidebar_pemilih_toko_dan_password_lama(): void
+    {
+        $u = User::factory()->wajibGantiPassword()->create(['name' => 'Kasir Baru', 'username' => 'kasir_baru']);
+        $u->stores()->attach($this->tokoA->id, ['assigned_at' => now()]);
+
+        $this->actingAs($u)->get(route('akun.password.edit'))
+            ->assertOk()
+            ->assertDontSee('id="sidebar"', false)
+            ->assertDontSee('sidebarStorePicker', false)
+            ->assertDontSee('class="topbar', false)
+            ->assertDontSee('name="current_password"', false)
+            ->assertSee('name="password"', false)
+            ->assertSee('name="password_confirmation"', false)
+            ->assertSee('Kasir Baru')
+            ->assertSee('kasir_baru')
+            ->assertSee('password sementara')
+            ->assertSee('lihat-pwd', false)                       // tombol mata tetap ada
+            ->assertSee('action="' . route('logout') . '"', false) // tombol Keluar
+            ->assertSee('Keluar');
+    }
+
+    public function test_halaman_ganti_password_biasa_tetap_di_layout_aplikasi(): void
+    {
+        $this->actingAs($this->adminA)->get(route('akun.password.edit'))
+            ->assertOk()
+            ->assertSee('id="sidebar"', false)
+            ->assertSee('name="current_password"', false);
     }
 
     // ── 3. Menu Ganti Password (semua jenis akun) ──────────────────────────
@@ -125,6 +195,10 @@ class PasswordTest extends TestCase
     {
         $kirim = fn (array $d) => $this->actingAs($this->adminA)->put(route('akun.password.update'), $d);
 
+        $kirim(['password' => 'BaruSekali8', 'password_confirmation' => 'BaruSekali8'])
+            ->assertSessionHasErrors(['current_password' => 'Password lama wajib diisi.']);
+        $kirim(['current_password' => '', 'password' => 'BaruSekali8', 'password_confirmation' => 'BaruSekali8'])
+            ->assertSessionHasErrors(['current_password' => 'Password lama wajib diisi.']);
         $kirim(['current_password' => 'keliru', 'password' => 'BaruSekali8', 'password_confirmation' => 'BaruSekali8'])
             ->assertSessionHasErrors(['current_password' => 'Password lama salah.']);
         $kirim(['current_password' => 'password', 'password' => 'pendek', 'password_confirmation' => 'pendek'])

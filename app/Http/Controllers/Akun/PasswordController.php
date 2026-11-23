@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Akun;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 
 /**
  * Ganti password akun sendiri — untuk semua jenis akun (PBI-105). Juga tujuan wajib
@@ -19,19 +20,36 @@ class PasswordController extends Controller
 
     public function update(Request $request)
     {
-        $request->validate([
-            'current_password' => ['required', 'current_password'],
-            'password'         => ['required', 'string', 'min:8', 'confirmed', 'different:current_password'],
-        ], [
+        $user  = $request->user();
+        $pesan = [
             'current_password.required'         => 'Password lama wajib diisi.',
             'current_password.current_password' => 'Password lama salah.',
             'password.required'                 => 'Password baru wajib diisi.',
             'password.min'                      => 'Password baru minimal 8 karakter.',
             'password.confirmed'                => 'Konfirmasi password baru tidak sama.',
             'password.different'                => 'Password baru harus berbeda dari password lama.',
-        ]);
+        ];
 
-        $user = $request->user();
+        if ($user->wajib_ganti_password) {
+            // Masih memakai password sementara: password lama TIDAK diminta — user baru
+            // saja login dengan password itu, dan sering tidak menyimpannya. Cukup
+            // pastikan password baru bukan password sementara itu lagi.
+            $request->validate([
+                'password' => ['required', 'string', 'min:8', 'confirmed',
+                    function ($attribute, $value, $fail) use ($user) {
+                        if (Hash::check($value, $user->password)) {
+                            $fail('Password baru harus berbeda dari password sementara.');
+                        }
+                    }],
+            ], $pesan);
+        } else {
+            // Ganti password biasa lewat menu: password lama wajib dan harus benar.
+            $request->validate([
+                'current_password' => ['required', 'current_password'],
+                'password'         => ['required', 'string', 'min:8', 'confirmed', 'different:current_password'],
+            ], $pesan);
+        }
+
         // saveQuietly: perubahan password dicatat sendiri di bawah TANPA nilainya, bukan
         // lewat AuditObserver. (Kolom password di-hash otomatis oleh cast 'hashed'.)
         $user->forceFill(['password' => $request->password, 'wajib_ganti_password' => false])->saveQuietly();
