@@ -1186,7 +1186,21 @@ document.querySelectorAll('.confirm-date-th').forEach(function(th) {
         var storeId = el.dataset.store;
         var st      = document.getElementById('saveStatus');
 
-        if (jumlahAntrian() > 0) st.textContent = 'Menyimpan dulu sebelum konfirmasi...';
+        // Selama diproses, klik berikutnya diabaikan. Konfirmasi bisa makan beberapa
+        // detik (hitung ulang stok); dulu operator mengklik berkali-kali dan permintaan
+        // ganda itu bertabrakan di server (1062 / deadlock) — atau klik kedua malah
+        // membatalkan konfirmasi yang baru jadi.
+        if (el.dataset.busy === '1') return;
+        el.dataset.busy = '1';
+        el.style.opacity = '0.5';
+        el.style.cursor  = 'wait';
+        var lepas = function () { el.dataset.busy = ''; el.style.opacity = ''; el.style.cursor = 'pointer'; };
+        // Maksud user sesuai yang TERLIHAT saat mengklik — server tidak membalikkannya
+        // kalau ternyata permintaan lain sudah menjalankannya duluan.
+        var aksi = el.dataset.confirmed === '1' ? 'batal' : 'konfirmasi';
+
+        st.style.color = '';
+        st.textContent = jumlahAntrian() > 0 ? 'Menyimpan dulu sebelum konfirmasi...' : 'Memproses tgl ' + parseInt(date.split('-')[2], 10) + '...';
 
         // Tunggu semua angka yang baru diketik benar-benar tersimpan. Tanpa ini,
         // menekan konfirmasi dalam jeda 500 ms membuat server menghitung stok
@@ -1211,12 +1225,12 @@ document.querySelectorAll('.confirm-date-th').forEach(function(th) {
                 'X-CSRF-TOKEN': csrfToken,
                 'Accept': 'application/json'
             },
-            body: JSON.stringify({ store_id: storeId, date: date })
+            body: JSON.stringify({ store_id: storeId, date: date, aksi: aksi })
         })
         .then(function(r) {
-            return r.json().then(function(data) {
-                return { ok: r.ok, data: data };
-            });
+            // Jawaban bukan JSON (mis. halaman error 500 hosting) tetap dilaporkan, bukan diam.
+            return r.json().then(function(data) { return { ok: r.ok, data: data }; },
+                                function()     { return { ok: false, data: { error: 'Server error (' + r.status + ') — coba lagi atau muat ulang halaman' } }; });
         })
         .then(function(res) {
             var st  = document.getElementById('saveStatus');
@@ -1225,7 +1239,8 @@ document.querySelectorAll('.confirm-date-th').forEach(function(th) {
             if (!res.ok) {
                 // Tampilkan pesan error dari server (mis. urutan belum benar)
                 st.style.color  = '#dc3545';
-                st.textContent  = '⚠ ' + (res.data.error || 'Tidak bisa dikonfirmasi');
+                // 'message' = jawaban sesi habis (419) — lihat bootstrap/app.php
+                st.textContent  = '⚠ ' + (res.data.error || res.data.message || 'Tidak bisa dikonfirmasi');
                 setTimeout(function() { st.textContent = ''; st.style.color = ''; }, 5000);
                 return;
             }
@@ -1253,7 +1268,7 @@ document.querySelectorAll('.confirm-date-th').forEach(function(th) {
             // Konfirmasi bisa saja sudah diproses server walau jawabannya tidak sampai.
             document.getElementById('saveStatus').textContent = '⚠ Gagal terhubung ke server — refresh halaman untuk melihat status tanggal';
         });
-        });
+        }).then(lepas, lepas);
     });
 });
 </script>

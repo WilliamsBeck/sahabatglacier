@@ -754,6 +754,8 @@ class DailyLedgerController extends Controller
         $request->validate([
             'store_id' => 'required|exists:stores,id',
             'date'     => 'required|date',
+            // Maksud user sesuai tampilan saat mengklik. Kosong = toggle (perilaku lama).
+            'aksi'     => 'nullable|in:konfirmasi,batal',
         ]);
 
         abort_unless(in_array($request->store_id, auth()->user()->accessibleStoreIds()), 403);
@@ -764,6 +766,28 @@ class DailyLedgerController extends Controller
         if ($err = $this->lockError($storeId, $request->date)) {
             return response()->json(['error' => $err], 422);
         }
+
+        // Konfirmasi di satu toko diproses SATU PER SATU. Terlacak di live (28 Okt):
+        // konfirmasi lambat (hitung ulang stok), operator mengklik berkali-kali, dan
+        // beberapa permintaan jalan bersamaan → 1062 Duplicate entry (dua-duanya mau
+        // membuat konfirmasi yang sama) dan 1213 Deadlock. Dengan kunci ini permintaan
+        // berikutnya menunggu yang pertama selesai, lalu melihat hasilnya.
+        // Kunci ini selalu diambil SEBELUM kunci FIFO per bahan, jadi tidak bisa saling tunggu.
+        $kunci = 'glacier_konfirmasi_' . $storeId;
+        $dapat = \DB::selectOne('SELECT GET_LOCK(?, 30) AS l', [$kunci]);
+        if (!$dapat || (int) $dapat->l !== 1) {
+            throw new \App\Exceptions\StokSedangDihitungException(
+                'Konfirmasi tanggal di toko ini masih diproses. Tunggu sebentar, lalu muat ulang halaman.');
+        }
+        try {
+            return $this->toggleKonfirmasi($request, $storeId, $date);
+        } finally {
+            \DB::selectOne('SELECT RELEASE_LOCK(?) AS r', [$kunci]);
+        }
+    }
+
+    private function toggleKonfirmasi(Request $request, int $storeId, \Carbon\Carbon $date)
+    {
         $day      = $date->day;
         $month    = $date->month;
         $year     = $date->year;
@@ -771,6 +795,17 @@ class DailyLedgerController extends Controller
         $existing = DailyConfirmation::where('store_id', $storeId)
             ->where('confirmation_date', $date->toDateString())
             ->first();
+
+        // Klik ganda: permintaan sebelumnya SUDAH menjalankan maksud user. Tanpa ini,
+        // klik kedua yang tiba setelah klik pertama selesai malah MEMBATALKAN konfirmasi
+        // yang baru dibuat (tombolnya toggle) — tanpa disadari operator.
+        $aksi = $request->input('aksi');
+        if ($existing && $aksi === 'konfirmasi') {
+            return response()->json(['status' => 'confirmed', 'fixed' => [], 'locked' => []]);
+        }
+        if (!$existing && $aksi === 'batal') {
+            return response()->json(['status' => 'draft', 'fixed' => [], 'locked' => []]);
+        }
 
         if ($existing) {
             // ── Batalkan: pastikan tidak ada tgl sesudahnya yang dikonfirmasi ──
