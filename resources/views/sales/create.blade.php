@@ -45,7 +45,8 @@
                     <select name="store_id" class="form-select" required>
                         <option value="">— Pilih Toko —</option>
                         @foreach($stores as $s)
-                            <option value="{{ $s->id }}" {{ old('store_id')==$s->id ? 'selected':'' }}>
+                            {{-- Nilai awal = toko aktif di akun (PBI-026) --}}
+                            <option value="{{ $s->id }}" {{ old('store_id', request('store_id'))==$s->id ? 'selected':'' }}>
                                 {{ $s->name }}
                             </option>
                         @endforeach

@@ -32,20 +32,12 @@
                         <select name="store_id" id="waste_store_id" class="form-select" required>
                             <option value="">— Pilih Toko —</option>
                             @foreach($stores as $s)
-                                <option value="{{ $s->id }}" {{ (old('store_id') == $s->id || (count($stores)==1)) ? 'selected' : '' }}>
+                                {{-- Nilai awal = toko aktif di akun (PBI-026, diisi RememberActiveStore) --}}
+                                <option value="{{ $s->id }}" {{ (old('store_id', request('store_id')) == $s->id || (count($stores)==1)) ? 'selected' : '' }}>
                                     {{ $s->name }}
                                 </option>
                             @endforeach
                         </select>
-                        <script>
-                        (function() {
-                            var sel = document.getElementById('waste_store_id');
-                            if (sel && !sel.value) {
-                                var saved = localStorage.getItem('sb_store_id');
-                                if (saved) sel.value = saved;
-                            }
-                        })();
-                        </script>
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Tanggal <span class="text-danger">*</span></label>

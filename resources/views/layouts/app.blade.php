@@ -53,17 +53,26 @@
                     <i class="bi bi-list fs-4"></i>
                 </button>
 
-                {{-- ── Pilih Toko Aktif ── --}}
-                <div class="d-flex align-items-center gap-2" id="storePickerWrap">
-                    <i class="bi bi-shop text-muted" style="font-size:.95rem"></i>
-                    <select id="sidebarStorePicker"
-                        class="form-select form-select-sm border-0 bg-transparent fw-semibold"
-                        style="min-width:140px;max-width:200px;cursor:pointer;font-size:.85rem;box-shadow:none">
-                        <option value="">Semua Toko</option>
-                        @foreach(auth()->user()->accessibleStores() as $s)
-                            <option value="{{ $s->id }}">{{ $s->name }}</option>
-                        @endforeach
-                    </select>
+                {{-- ── Toko Aktif (PBI-026) ──
+                     Disimpan di AKUN (users.active_store_id), jadi teringat saat pindah halaman,
+                     setelah login ulang, dan di perangkat lain. Nilai awal dari server, bukan
+                     dari browser. Memilih toko me-reload halaman dengan ?store_id= dan
+                     RememberActiveStore menyimpannya. --}}
+                @php($tokoAktifId = auth()->user()->tokoAktifId())
+                <div class="d-flex align-items-center gap-2 px-2 py-1 rounded-3" id="storePickerWrap"
+                     style="background:#e6f4f6;border:1px solid #cfe9ec">
+                    <i class="bi bi-shop" style="font-size:1rem;color:#006275"></i>
+                    <div class="d-flex flex-column lh-1">
+                        <span class="text-muted d-none d-sm-block" style="font-size:.62rem;letter-spacing:.04em;text-transform:uppercase">Toko aktif</span>
+                        <select id="sidebarStorePicker" aria-label="Toko aktif"
+                            class="form-select form-select-sm border-0 bg-transparent fw-bold p-0 pe-4"
+                            style="min-width:130px;max-width:220px;cursor:pointer;font-size:.9rem;box-shadow:none;color:#004f5f">
+                            <option value="" {{ $tokoAktifId ? '' : 'selected' }}>Semua Toko</option>
+                            @foreach(auth()->user()->accessibleStores() as $s)
+                                <option value="{{ $s->id }}" {{ $tokoAktifId === (int) $s->id ? 'selected' : '' }}>{{ $s->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
                 </div>
             </div>
 
@@ -532,40 +541,21 @@
 
     @stack('scripts')
     <script>
-        // ── Store Picker ─────────────────────────────────────────────────────────────
+        // ── Toko Aktif (PBI-026) ─────────────────────────────────────────────────────
+        // Pilihan disimpan di server (akun), bukan localStorage. Halaman dibuka ulang dengan
+        // ?store_id=<id>, atau ?store_id= KOSONG untuk "Semua Toko" — kosong tetap dikirim
+        // karena tanpa parameter sama sekali, halaman memakai toko aktif yang tersimpan.
         (function () {
-            const KEY = 'sb_store_id';
+            try { localStorage.removeItem('sb_store_id'); } catch (e) {}   // sisa versi lama
             const picker = document.getElementById('sidebarStorePicker');
             if (!picker) return;
 
-            // Sync dari URL → picker, atau ambil dari localStorage
-            const urlStore = new URLSearchParams(window.location.search).get('store_id') || '';
-            const saved = urlStore || localStorage.getItem(KEY) || '';
-            picker.value = saved;
-            if (urlStore) localStorage.setItem(KEY, urlStore);
-
-            function applyStore() {
-                const sid = picker.value;
-                document.querySelectorAll('[data-base-href]').forEach(el => {
-                    const base = el.getAttribute('data-base-href');
-                    el.href = sid
-                        ? base + (base.includes('?') ? '&' : '?') + 'store_id=' + sid
-                        : base;
-                });
-            }
-
             picker.addEventListener('change', function () {
-                localStorage.setItem(KEY, this.value);
                 const url = new URL(window.location.href);
-                if (this.value) {
-                    url.searchParams.set('store_id', this.value);
-                } else {
-                    url.searchParams.delete('store_id');
-                }
+                url.searchParams.set('store_id', this.value);
+                url.searchParams.delete('page');   // nomor halaman daftar toko lama tidak berlaku
                 window.location.href = url.toString();
             });
-
-            applyStore();
         })();
     </script>
     <script>

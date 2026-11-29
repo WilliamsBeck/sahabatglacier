@@ -19,6 +19,12 @@ class MutationController extends Controller
             ->where(function($q) use ($storeIds) {
                 $q->whereIn('destination_store_id',$storeIds)->orWhereIn('source_store_id',$storeIds);
             });
+        // Toko aktif / ?store_id= (PBI-026): mutasi yang melibatkan toko itu, sebagai
+        // pengirim maupun penerima — sama dengan ekspor di bawah.
+        if ($request->store_id) {
+            $sid = (int) $request->store_id;
+            $query->where(fn ($q) => $q->where('destination_store_id', $sid)->orWhere('source_store_id', $sid));
+        }
         if ($request->type)            $query->where('type', $request->type);
         if ($request->source_store_id) $query->where('source_store_id', $request->source_store_id);
         if ($request->dest_store_id)   $query->where('destination_store_id', $request->dest_store_id);

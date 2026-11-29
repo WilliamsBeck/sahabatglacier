@@ -15,7 +15,9 @@ class User extends Authenticatable
 
     // wajib_ganti_password sengaja TIDAK di $fillable: hanya diubah lewat jalur khusus
     // (buat akun, reset password, ganti password), bukan dari isian form.
-    protected $casts = ['email_verified_at' => 'datetime', 'password' => 'hashed', 'wajib_ganti_password' => 'boolean'];
+    // active_store_id (PBI-026) juga tidak di $fillable: hanya diubah lewat simpanTokoAktif().
+    protected $casts = ['email_verified_at' => 'datetime', 'password' => 'hashed', 'wajib_ganti_password' => 'boolean',
+                        'active_store_id' => 'integer'];
 
     /**
      * Empat jenis akun (PBI-104 / PBI-027) beserta nama tampilannya.
@@ -87,6 +89,48 @@ class User extends Authenticatable
     public function accessibleStoreIds(): array
     {
         return $this->accessibleStores()->pluck('id')->toArray();
+    }
+
+    /**
+     * Toko aktif pilihan user (PBI-026), disimpan di akun → teringat lintas halaman,
+     * login ulang, dan perangkat. NULL = "Semua Toko".
+     *
+     * Kalau akses ke toko itu sudah dicabut (atau tokonya dinonaktifkan), pilihan
+     * dikosongkan di sini juga — supaya tidak ada halaman yang memakai toko yang
+     * sudah tidak boleh dibuka.
+     */
+    public function tokoAktif(): ?Store
+    {
+        $id = $this->tokoAktifId();
+        return $id ? Store::find($id) : null;
+    }
+
+    public function tokoAktifId(): ?int
+    {
+        $id = $this->active_store_id ? (int) $this->active_store_id : null;
+        if ($id === null) return null;
+
+        if (!in_array($id, array_map('intval', $this->accessibleStoreIds()), true)) {
+            $this->simpanTokoAktif(null);
+            return null;
+        }
+        return $id;
+    }
+
+    /**
+     * Simpan pilihan toko aktif. Toko di luar akses user ditolak (return false).
+     * saveQuietly: berganti toko itu kegiatan sehari-hari, bukan perubahan data —
+     * tidak perlu masuk Log Aktivitas (pelajaran HF-003: log membengkak).
+     */
+    public function simpanTokoAktif(?int $storeId): bool
+    {
+        if ($storeId !== null && !in_array($storeId, array_map('intval', $this->accessibleStoreIds()), true)) {
+            return false;
+        }
+        if ($this->active_store_id != $storeId) {   // != longgar: "5" sama dengan 5, null beda dgn 5
+            $this->forceFill(['active_store_id' => $storeId])->saveQuietly();
+        }
+        return true;
     }
 
     /** Cache per request: id toko yang di-assign (termasuk toko nonaktif). */

@@ -12,6 +12,11 @@ class OrderPlanningController extends Controller
     {
         $stores   = auth()->user()->accessibleStores();
         $storeIds = auth()->user()->accessibleStoreIds();
+        // Halaman satu toko (PBI-026): tanpa store_id → toko aktif (diisi RememberActiveStore),
+        // atau toko pertama bila toko aktif = Semua Toko. Form tetap harus dilengkapi tanggalnya.
+        if (!$request->filled('store_id') && $storeIds) {
+            $request->merge(['store_id' => (string) $storeIds[0]]);
+        }
         // startOfMonth dulu agar tidak overflow saat hari ini tgl 29–31
         // (mis. 31 Mei - 1 bulan = "31 April" → meleset ke 1 Mei).
         $defaultRef = now()->startOfMonth()->subMonth();

@@ -21,6 +21,12 @@ class DailyLedgerController extends Controller
         $stores   = auth()->user()->accessibleStores();
         $storeIds = auth()->user()->accessibleStoreIds();
 
+        // Halaman wajib-satu-toko (PBI-026): tanpa store_id berarti toko aktif = Semua
+        // Toko (toko aktif tertentu sudah diisi RememberActiveStore) → toko pertama yang
+        // boleh diakses. Di-merge supaya pilihan toko & link di view ikut toko yang sama.
+        if (!$request->filled('store_id') && $storeIds) {
+            $request->merge(['store_id' => (string) $storeIds[0]]);
+        }
         if (!$request->filled('store_id')) {
             return view('inventory.daily-ledger.index', ['stores' => $stores, 'tableData' => false]);
         }

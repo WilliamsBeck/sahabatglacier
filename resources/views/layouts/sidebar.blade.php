@@ -15,7 +15,7 @@
     <div class="sidebar-menu">
 
         {{-- Dashboard --}}
-        <a data-base-href="{{ route('dashboard') }}" href="{{ route('dashboard') }}" class="sidebar-link">
+        <a href="{{ route('dashboard') }}" class="sidebar-link">
             <i class="bi bi-speedometer2"></i><span>Dashboard</span>
         </a>
 
@@ -66,17 +66,15 @@
             <i class="bi bi-chevron-down ms-auto small"></i>
         </a>
         <div class="collapse" id="mutasiMenu">
-            <a data-base-href="{{ route('inventory.mutations.index') }}" href="{{ route('inventory.mutations.index') }}"
+            <a href="{{ route('inventory.mutations.index') }}"
                 class="sidebar-link sub-link"><i class="bi bi-list-ul"></i><span>Daftar Mutasi</span></a>
-            <a data-base-href="{{ route('inventory.mutations.create') }}"
-                href="{{ route('inventory.mutations.create') }}" class="sidebar-link sub-link"><i
+            <a href="{{ route('inventory.mutations.create') }}" class="sidebar-link sub-link"><i
                     class="bi bi-plus-circle"></i><span>Input Mutasi</span></a>
-            <a data-base-href="{{ route('inventory.stocks.index') }}" href="{{ route('inventory.stocks.index') }}"
+            <a href="{{ route('inventory.stocks.index') }}"
                 class="sidebar-link sub-link"><i class="bi bi-clipboard-data"></i><span>Saldo Stok</span></a>
-            <a data-base-href="{{ route('inventory.daily-ledger.index') }}"
-                href="{{ route('inventory.daily-ledger.index') }}" class="sidebar-link sub-link"><i
+            <a href="{{ route('inventory.daily-ledger.index') }}" class="sidebar-link sub-link"><i
                     class="bi bi-table"></i><span>Pencatatan Harian</span></a>
-            <a data-base-href="{{ route('opname.opnames.index') }}" href="{{ route('opname.opnames.index') }}"
+            <a href="{{ route('opname.opnames.index') }}"
                 class="sidebar-link sub-link"><i class="bi bi-clipboard-check"></i><span>Stok Opname</span></a>
         </div>
 
@@ -87,9 +85,9 @@
             <i class="bi bi-chevron-down ms-auto small"></i>
         </a>
         <div class="collapse" id="prodWasteMenu">
-            <a data-base-href="{{ route('production.logs.index') }}" href="{{ route('production.logs.index') }}"
+            <a href="{{ route('production.logs.index') }}"
                 class="sidebar-link sub-link"><i class="bi bi-gear"></i><span>Produksi</span></a>
-            <a data-base-href="{{ route('waste.logs.index') }}" href="{{ route('waste.logs.index') }}"
+            <a href="{{ route('waste.logs.index') }}"
                 class="sidebar-link sub-link"><i class="bi bi-trash3"></i><span>Waste</span></a>
         </div>
 
@@ -100,9 +98,9 @@
             <i class="bi bi-chevron-down ms-auto small"></i>
         </a>
         <div class="collapse" id="hppMenu">
-            <a data-base-href="{{ route('sales.monthly.index') }}" href="{{ route('sales.monthly.index') }}"
+            <a href="{{ route('sales.monthly.index') }}"
                 class="sidebar-link sub-link"><i class="bi bi-cart3"></i><span>Penjualan</span></a>
-            <a data-base-href="{{ route('sales.hpp.index') }}" href="{{ route('sales.hpp.index') }}"
+            <a href="{{ route('sales.hpp.index') }}"
                 class="sidebar-link sub-link"><i class="bi bi-file-earmark-bar-graph"></i><span>Analisa HPP</span></a>
         </div>
 
@@ -119,7 +117,7 @@
             <a href="{{ route('reports.laporan.index') }}" class="sidebar-link sub-link">
                 <i class="bi bi-file-earmark-text"></i><span>Detail Laporan</span>
             </a>
-            <a data-base-href="{{ route('order-planning.index') }}" href="{{ route('order-planning.index') }}"
+            <a href="{{ route('order-planning.index') }}"
                 class="sidebar-link sub-link"><i class="bi bi-cart-plus"></i><span>Rencana Order</span></a>
         </div>
 

@@ -444,8 +444,8 @@ class HppController extends Controller
         $month      = (int)($request->month      ?? now()->month);
         $year       = (int)($request->year       ?? now()->year);
         $stores     = auth()->user()->accessibleStores();
-        // Ikut toko yang dipilih di pemilih toko (topbar) bila halaman dibuka tanpa filter
-        $storeId    = $request->store_id ?? session('active_store_id') ?? ($storeIds[0] ?? null);
+        // Tanpa filter → toko aktif (diisi RememberActiveStore), atau toko pertama bila Semua Toko
+        $storeId    = $request->store_id ?? ($storeIds[0] ?? null);
         $periodType = $request->period_type      ?? 'end_month';
 
         $empty = fn() => view('sales.hpp', [
@@ -495,7 +495,7 @@ class HppController extends Controller
         $month    = (int)($request->month ?? now()->month);
         $year     = (int)($request->year  ?? now()->year);
         $stores   = auth()->user()->accessibleStores();
-        $storeId  = $request->store_id ?? session('active_store_id') ?? ($storeIds[0] ?? null);
+        $storeId  = $request->store_id ?? ($storeIds[0] ?? null);   // toko aktif via RememberActiveStore
 
         $rows = ($storeId && in_array($storeId, $storeIds))
             ? $this->buildConeCupRows((int) $storeId, $month, $year)
