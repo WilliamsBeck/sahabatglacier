@@ -333,7 +333,9 @@
 
 <div class="card">
     <div class="card-body p-0">
-        <div class="table-responsive">
+        {{-- dl-scroll: tabel di-scroll di dalam kotak setinggi layar supaya header
+             (judul seksi + tanggal) bisa membeku di atas — lihat CSS & script di bawah. --}}
+        <div class="table-responsive dl-scroll">
             <table class="table table-bordered mb-0 daily-ledger-table" data-store="{{ $storeId }}">
                 <thead>
                     {{-- ROW 1: section group headers --}}
@@ -570,7 +572,25 @@
     z-index: 2;
     border-right: 2px solid #666 !important;
 }
-.daily-ledger-table thead .sticky-col { z-index: 3; }
+/* Header membeku. Kotak scroll-nya setinggi layar (dikurangi topbar) karena
+   .table-responsive memakai overflow-x — sticky top hanya bekerja terhadap kotak
+   scroll terdekat, bukan terhadap halaman. Baris ke-2 (tanggal) menempel di bawah
+   baris ke-1; tingginya (--dl-h1) diukur oleh script. */
+.dl-scroll {
+    /* 72px = jarak di bawah tabel (padding kartu & halaman ±50px) + sedikit napas:
+       saat halaman di-scroll mentok bawah, kotak ini tetap utuh di bawah topbar,
+       jadi header-nya tidak ikut tertutup topbar. */
+    max-height: calc(100vh - var(--topbar-height, 56px) - 72px);
+    overflow: auto;
+}
+.daily-ledger-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+}
+.daily-ledger-table thead tr:nth-child(2) th { top: var(--dl-h1, 0px); }
+/* Pojok kiri-atas (NAMA BAHAN) menempel ke atas DAN ke kiri — paling depan */
+.daily-ledger-table thead .sticky-col { z-index: 5; }
 /* Kolom seksi (Pembelian/Penjualan/Waste): lebarnya dikunci seragam.
    Tanpa ini lebar kolom ditarik oleh judul seksi di atasnya — seksi berjudul
    panjang tapi berkolom sedikit (mis. "WASTE (DUS)" dgn 1 tanggal) jadi melebar,
@@ -633,6 +653,8 @@ body.dl-noselect, body.dl-noselect * { -webkit-user-select: none !important; use
 @media print {
     .page-header, .card:first-of-type { display: none !important; }
     .table-responsive { overflow: visible !important; }
+    .dl-scroll { max-height: none !important; }
+    .daily-ledger-table thead th { position: static !important; }
     .daily-ledger-table { font-size: 7pt !important; }
     .sticky-col { position: static !important; }
     .usage-input { border: none !important; }
@@ -1271,6 +1293,27 @@ document.querySelectorAll('.confirm-date-th').forEach(function(th) {
         }).then(lepas, lepas);
     });
 });
+
+// Header tabel membeku saat di-scroll: baris ke-2 (tanggal) menempel tepat di bawah
+// baris ke-1, jadi tingginya baris ke-1 diukur (bisa 1–3 baris teks karena judul
+// seksi boleh membungkus). Tinggi seluruh header juga dipakai sebagai scroll-padding
+// supaya sel yang difokus (panah atas/Enter) tidak tertutup header.
+(function () {
+    var t = document.querySelector('.daily-ledger-table');
+    if (!t || !t.tHead || !t.tHead.rows[0]) return;
+    var box = t.closest('.dl-scroll');
+    function ukur() {
+        t.style.setProperty('--dl-h1', t.tHead.rows[0].getBoundingClientRect().height + 'px');
+        if (box) {
+            box.style.scrollPaddingTop = t.tHead.getBoundingClientRect().height + 'px';
+            var kiri = t.querySelector('thead .sticky-col');
+            if (kiri) box.style.scrollPaddingLeft = kiri.getBoundingClientRect().width + 'px';
+        }
+    }
+    ukur();
+    window.addEventListener('resize', ukur);
+    if (window.ResizeObserver) new ResizeObserver(ukur).observe(t.tHead);
+})();
 </script>
 
 {{-- Reorder bahan baku (per user) — SortableJS di-load lazy hanya saat dipakai --}}
