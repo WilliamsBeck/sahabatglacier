@@ -185,7 +185,9 @@ function fmtVariance(float $var, ?int $ctrPack, ?int $packBase): string {
         <span class="text-muted small fw-normal">{{ $opname->items->count() }} bahan</span>
     </div>
     <div class="card-body p-0">
-        <div class="table-responsive">
+        {{-- so-scroll: tabel di-scroll di dalam kotak setinggi layar supaya header membeku --}}
+        @include('opname._sticky-header')
+        <div class="table-responsive so-scroll">
             @php
                 // Tandai bahan yang punya > 1 kemasan supaya bisa tampilkan sub-label
                 $pkgCountByIng = $opname->items->groupBy('ingredient_id')->map->count();
@@ -193,7 +195,7 @@ function fmtVariance(float $var, ?int $ctrPack, ?int $packBase): string {
                 $batchTotalMap = $opname->items->groupBy(fn($i) => $i->ingredient_id.'_'.($i->packaging_id??'null'))->map->count();
                 $batchCounter  = [];
             @endphp
-            <table class="table table-sm table-hover mb-0 align-middle">
+            <table class="table table-sm table-hover mb-0 align-middle so-table">
                 <thead>
                     <tr class="table-dark">
                         <th rowspan="2" class="align-middle" style="width:260px;max-width:260px">Bahan</th>

@@ -94,8 +94,10 @@
                 <span class="text-muted small fw-normal" id="count-label"></span>
             </div>
             <div class="card-body p-0">
-                <div class="table-responsive">
-                    <table class="table table-sm table-hover mb-0 align-middle">
+                {{-- so-scroll: tabel di-scroll di dalam kotak setinggi layar supaya header membeku --}}
+                @include('opname._sticky-header')
+                <div class="table-responsive so-scroll">
+                    <table class="table table-sm table-hover mb-0 align-middle so-table">
                         <thead class="table-dark">
                             <tr>
                                 <th rowspan="2" style="min-width:180px">Nama Bahan</th>
