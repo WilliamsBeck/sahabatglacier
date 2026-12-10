@@ -139,7 +139,9 @@ class DailyLedgerController extends Controller
         //   - membuang saldo minus (if bal > 0)
         // Akibatnya stok akhir Agustus tidak pernah sama dengan stok awal September
         // selama opname akhir Agustus belum di-approve.
-        $carryOverByPkg = \App\Services\StockBalanceService::saldoPerKemasan(
+        // Pack utuh berpatokan SO approved terakhir (eceran pcs/gr tidak dihitung) —
+        // sama dgn "Stok Sistem" di Stok Opname. Lihat StockBalanceService::saldoPackUtuh.
+        $carryOverByPkg = \App\Services\StockBalanceService::saldoPackUtuh(
             $storeId,
             Carbon::parse($startDate)->subDay()->toDateString()   // s/d akhir bulan lalu
         );
@@ -556,9 +558,22 @@ class DailyLedgerController extends Controller
                 $draftDem[$K($r->ingredient_id, $r->packaging_id)] = (float) $r->p * $ptbU;
             }
 
+            // Stok akhir = stok sistem PACK UTUH (sama dgn kolom "Stok Sistem" di Stok
+            // Opname) dikurangi pemakaian draft. Dulu dari sisa batch FIFO, yang bisa
+            // memuat eceran pcs/gr — mis. SO Oktober "2 dus 5 pack + 51 pcs" membuat
+            // stok akhir 15 pack padahal 2 dus 5 pack − 31 pack pemakaian = 14 pack.
+            $packUtuh = \App\Services\StockBalanceService::sistemPackUtuh($storeId, $endDate);
+
             foreach ($ingIds as $iid) {
                 $ing = $ingredients[$iid] ?? null;
                 if (!$ing) continue;
+                if ($packUtuh !== null) {
+                    foreach ($ing->packagings as $pkg) {
+                        $closingBreakdown[$iid][$pkg->id] =
+                            (float) ($packUtuh[$K($iid, $pkg->id)] ?? 0) - ($draftDem[$K($iid, $pkg->id)] ?? 0);
+                    }
+                    continue;
+                }
                 $defaultPkgId = $ing->packagings->first()?->id;
                 $byPkg = ($batchesGrouped[$iid] ?? collect())->groupBy(fn($b) => $b->packaging_id ?: $defaultPkgId);
                 foreach ($ing->packagings as $pkg) {
@@ -577,7 +592,7 @@ class DailyLedgerController extends Controller
             // Dulu tampilan menghitung sendiri (awal + masuk − keluar − waste − pemakaian)
             // yang MELEWATKAN selisih negatif opname dan ikut menghitung pemakaian
             // yang belum dikonfirmasi — itu sumber beda "akhir Agustus vs awal September".
-            $saldoAkhirBulan = \App\Services\StockBalanceService::saldoPerKemasan($storeId, $endDate);
+            $saldoAkhirBulan = \App\Services\StockBalanceService::saldoPackUtuh($storeId, $endDate);
             foreach ($ingIds as $iid) {
                 $ing = $ingredients[$iid] ?? null;
                 if (!$ing) continue;

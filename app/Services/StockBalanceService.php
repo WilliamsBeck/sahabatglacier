@@ -162,6 +162,17 @@ class StockBalanceService
         return $saldo;
     }
 
+    /**
+     * Saldo yang DITAMPILKAN sebagai stok sistem (SO, stok akhir & carry-over Pencatatan
+     * Harian): pack utuh berpatokan SO approved terakhir; bila toko belum punya SO
+     * approved, saldo bertanda biasa. Satu pintu supaya SO & Pencatatan Harian tidak
+     * bisa berbeda.
+     */
+    public static function saldoPackUtuh(int $storeId, string $asOfDate): array
+    {
+        return self::sistemPackUtuh($storeId, $asOfDate) ?? self::saldoPerKemasan($storeId, $asOfDate);
+    }
+
     /** Saldo bertanda (boleh minus) per (bahan × kemasan) sampai tanggal tertentu. */
     public static function saldoPerKemasan(int $storeId, string $asOfDate): array
     {

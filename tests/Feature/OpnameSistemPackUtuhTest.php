@@ -149,6 +149,53 @@ class OpnameSistemPackUtuhTest extends TestCase
         $this->assertEqualsWithDelta(100.0, (float) $item->variance, 0.0001);
     }
 
+    public function test_pencatatan_harian_dan_so_sama_walau_eceran_so_lalu_lebih_dari_satu_pack(): void
+    {
+        // Kasus live Cup 500 (Frosted): 1 dus = 20 pack, 1 pack = 50 pcs. SO Oktober diisi
+        // "2 dus 5 pack + 51 pcs". Eceran diabaikan berapa pun → patokan 45 pack.
+        // Pemakaian November 31 pack → stok sistem 14 pack, di SO MAUPUN Pencatatan Harian.
+        // Dulu Pencatatan Harian 15 pack (dari sisa batch yang memuat 51 pcs eceran).
+        \Carbon\Carbon::setTestNow('2026-12-10 10:00:00');
+        $cup = Ingredient::forceCreate(['name' => 'Cup 500 (Frosted)', 'category' => 'kemasan', 'type' => 'raw', 'unit_base' => 'pcs']);
+        $pkg = IngredientPackaging::forceCreate([
+            'ingredient_id' => $cup->id, 'packaging_name' => 'Dus', 'crate_to_pack' => 20, 'pack_to_base' => 50, 'is_active' => true,
+        ]);
+        $soOkt = Opname::where('period_month', 10)->first();
+        OpnameItem::forceCreate([
+            'opname_id' => $soOkt->id, 'ingredient_id' => $cup->id, 'packaging_id' => $pkg->id,
+            'system_qty' => 2311, 'physical_crate' => 2, 'physical_pack' => 5, 'physical_base' => 51,
+            'physical_qty' => 2301, 'variance' => -10,
+        ]);
+        $m = Mutation::forceCreate([
+            'reference_no' => 'C-1', 'type' => 'purchase_zhisheng', 'destination_store_id' => $this->toko->id,
+            'transaction_date' => '2026-09-28', 'delivery_date' => '2026-09-28', 'status' => 'confirmed', 'created_by' => $this->admin->id,
+        ]);
+        MutationItem::forceCreate([
+            'mutation_id' => $m->id, 'ingredient_id' => $cup->id, 'packaging_id' => $pkg->id, 'qty_crate' => 3, 'qty_pack' => 0,
+            'total_in_base' => 3000, 'price_per_base' => 100, 'cost_subtotal' => 300000, 'remaining_qty' => 751,
+        ]);
+        // 31 pack: 1 pack/hari tgl 1–27 + 4 pack tgl 28. (Tgl 30 sengaja tidak dipakai: SQLite
+        // tes menyimpan kolom date sbg '2026-11-30 00:00:00' sehingga <= '2026-11-30' gagal —
+        // di MySQL produksi tidak terjadi.)
+        foreach (range(1, 28) as $n) {
+            DailyUsage::forceCreate(['store_id' => $this->toko->id, 'ingredient_id' => $cup->id, 'packaging_id' => $pkg->id,
+                'usage_date' => sprintf('2026-11-%02d', $n), 'qty_pack' => $n === 28 ? 4 : 1, 'created_by' => $this->admin->id]);
+        }
+        foreach (range(21, 28) as $d) {   // tgl 1–20 sudah dikonfirmasi di setUp
+            DailyConfirmation::forceCreate(['store_id' => $this->toko->id, 'confirmation_date' => sprintf('2026-11-%02d', $d),
+                'confirmed_by' => $this->admin->id]);
+        }
+
+        $kunci = StockBalanceService::key($cup->id, $pkg->id);
+        $this->assertEqualsWithDelta(700.0, StockBalanceService::sistemPackUtuh($this->toko->id, '2026-11-30')[$kunci], 0.0001);
+
+        $akhir = $this->actingAs($this->admin)
+            ->get(route('inventory.daily-ledger.index', ['store_id' => $this->toko->id, 'month' => 11, 'year' => 2026]))
+            ->assertOk()->viewData('closingBreakdown');
+        $this->assertEqualsWithDelta(700.0, (float) $akhir[$cup->id][$pkg->id], 0.0001);
+        \Carbon\Carbon::setTestNow();
+    }
+
     public function test_toko_tanpa_so_approved_tetap_memakai_cara_lama(): void
     {
         $this->assertNull(StockBalanceService::sistemPackUtuh($this->tokoLain->id, '2026-11-30'));
