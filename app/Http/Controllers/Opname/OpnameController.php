@@ -120,6 +120,17 @@ class OpnameController extends Controller
                     ->pluck('total_remaining', 'ingredient_id');
             }
 
+            // Stok sistem PACK UTUH berpatokan SO approved terakhir — sama dgn systemQty().
+            $packUtuh = \App\Services\StockBalanceService::sistemPackUtuh((int) $request->store_id, $date);
+            if ($packUtuh !== null) {
+                $remainingByPkg = collect($allPackagings->mapWithKeys(fn($p) => [
+                    $p->id => (float) ($packUtuh[\App\Services\StockBalanceService::key($p->ingredient_id, $p->id)] ?? 0),
+                ]));
+                $remainingByIng = collect($ingNoPkg->mapWithKeys(fn($i) => [
+                    $i->id => (float) ($packUtuh[\App\Services\StockBalanceService::key($i->id, null)] ?? 0),
+                ]));
+            }
+
             $submittedItems = $request->input('items', []);  // keyed by row_key
 
             $saveItem = function ($ingredientId, $packagingObj, $sysQty, $rowKey) use ($request, $opname, $submittedItems) {
@@ -162,7 +173,7 @@ class OpnameController extends Controller
                     'physical_crate' => $physicalCrate,
                     'physical_pack'  => $physicalPack,
                     'physical_base'  => $physicalBase,
-                    'variance'       => round($physicalQty - $sysQty, 4),
+                    'variance'       => $this->selisihUtuh($packagingObj, $physicalCrate, $physicalPack, $physicalQty, $sysQty),
                     'price_per_base' => $pricePerBase,
                 ]);
             };
@@ -218,6 +229,22 @@ class OpnameController extends Controller
     private function receivedDemandMaps(int $storeId, string $asOfDate): array
     {
         return \App\Services\StockBalanceService::receivedDemandMaps($storeId, $asOfDate);
+    }
+
+    /**
+     * Selisih opname = Dus+Pack UTUH fisik − Dus+Pack UTUH sistem. Eceran pcs/gr di
+     * kedua sisi TIDAK dibandingkan — persis yang tampil di kolom Selisih. Sistem
+     * dipotong ke pack utuh ke arah nol (−5,7 pack → −5), sama dgn tampilan.
+     * Bahan tanpa kemasan: tetap fisik − sistem apa adanya.
+     */
+    private function selisihUtuh(?IngredientPackaging $pkg, $crate, $pack, float $physicalQty, float $sys): float
+    {
+        $ptb = $pkg ? (float) $pkg->pack_to_base : 0;
+        if (!$pkg || $ptb <= 0) return round($physicalQty - $sys, 4);
+
+        $fisik  = (int) ($crate ?? 0) * (float) $pkg->crate_to_pack * $ptb + (int) ($pack ?? 0) * $ptb;
+        $sistem = ($sys >= 0 ? 1 : -1) * floor(abs($sys) / $ptb + 1e-9) * $ptb;
+        return round($fisik - $sistem, 4);
     }
 
     public function systemQty(Request $request)
@@ -322,6 +349,10 @@ class OpnameController extends Controller
         $signedOf = function ($ingId, $pkgId) use ($recv, $dem, $K) {
             return ($recv[$K($ingId, $pkgId)] ?? 0) - ($dem[$K($ingId, $pkgId)] ?? 0);
         };
+        // Stok sistem PACK UTUH berpatokan SO approved terakhir (lihat
+        // StockBalanceService::sistemPackUtuh). null = toko belum punya SO approved
+        // → pakai cara lama (sisa FIFO / saldo bertanda) di bawah.
+        $packUtuh = \App\Services\StockBalanceService::sistemPackUtuh((int) $storeId, $opnameDate);
 
         // ── Bangun result ──────────────────────────────────────────────────────
         // Tandai bahan yang punya > 1 kemasan supaya JS bisa tampilkan sub-label
@@ -344,6 +375,7 @@ class OpnameController extends Controller
             // bertanda, konsisten dengan Saldo Stok (FIFO sendiri tidak pernah minus).
             $signedPkg = $signedOf($ing->id, $pkg->id);
             if ($signedPkg < -0.001) $sysQty = round($signedPkg, 4);
+            if ($packUtuh !== null) $sysQty = round((float) ($packUtuh[$K($ing->id, $pkg->id)] ?? 0), 4);
             $group     = $batchesByPkg[$pkg->id] ?? collect();
             $totalQty  = $group->sum('remaining_qty');
             $totalVal  = $group->sum(fn($b) => $b->remaining_qty * $b->price_per_base);
@@ -381,6 +413,7 @@ class OpnameController extends Controller
             $sysQty    = round((float)($remainingByIng[$ing->id] ?? 0), 4);
             $signedIng = $signedOf($ing->id, null);
             if ($signedIng < -0.001) $sysQty = round($signedIng, 4);
+            if ($packUtuh !== null) $sysQty = round((float) ($packUtuh[$K($ing->id, null)] ?? 0), 4);
             $group     = $batchesByIng[$ing->id] ?? collect();
             $totalQty  = $group->sum('remaining_qty');
             $totalVal  = $group->sum(fn($b) => $b->remaining_qty * $b->price_per_base);
@@ -720,7 +753,8 @@ class OpnameController extends Controller
                 // Bulatkan ke 4 desimal untuk hindari floating-point noise
                 $physicalQty = round($physicalQty, 4);
                 $systemQty   = round($item->system_qty, 4);
-                $variance    = round($physicalQty - $systemQty, 4);
+                $variance    = $this->selisihUtuh($item->packaging, $data['physical_crate'] ?? null,
+                                                  $data['physical_pack'] ?? null, $physicalQty, $systemQty);
 
                 $updateData = [
                     'physical_crate' => $data['physical_crate'] ?? null,
@@ -841,7 +875,8 @@ class OpnameController extends Controller
         foreach ($opname->items as $item) {
             $key = $item->ingredient_id . '_' . ($item->packaging_id ?? '');
             $sys = isset($map[$key]) ? round((float) $map[$key]['system_qty'], 4) : 0.0;
-            $var = round((float) $item->physical_qty - $sys, 4);
+            $var = $this->selisihUtuh($item->packaging, $item->physical_crate, $item->physical_pack,
+                                      (float) $item->physical_qty, $sys);
 
             if (abs($sys - (float) $item->system_qty) > 0.0001
                 || abs($var - (float) $item->variance) > 0.0001) {
@@ -2080,7 +2115,7 @@ class OpnameController extends Controller
                     'physical_crate' => $c,
                     'physical_pack'  => $p,
                     'physical_base'  => $b,
-                    'variance'       => round($physQty - $sysQty, 4),
+                    'variance'       => $this->selisihUtuh($pkg, $c, $p, (float) $physQty, $sysQty),
                     'price_per_base' => $pricePerBase,
                 ]);
             }

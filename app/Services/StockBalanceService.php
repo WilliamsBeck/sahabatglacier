@@ -1,7 +1,7 @@
 <?php
 namespace App\Services;
 
-use App\Models\{MutationItem, DailyUsage, IngredientPackaging, WasteLogItem, OpnameItem};
+use App\Models\{MutationItem, DailyUsage, IngredientPackaging, WasteLogItem, Opname, OpnameItem};
 
 /**
  * Saldo stok teoretis per (bahan × kemasan) — dipakai bareng oleh:
@@ -24,10 +24,14 @@ class StockBalanceService
     }
 
     /**
-     * @param  string $asOfDate  batas tanggal (inklusif)
+     * @param  string $asOfDate     batas tanggal (inklusif)
+     * @param  bool   $tanpaOpname  true = abaikan penyesuaian dari opname approved (batch
+     *                              opening_stock "Auto-generated dari Opname #…" & selisih
+     *                              negatif opname) — dipakai sistemPackUtuh(), yang sudah
+     *                              berpatokan langsung pada hitungan fisik opname.
      * @return array{0: array<string,float>, 1: array<string,float>} [diterima, terpakai]
      */
-    public static function receivedDemandMaps(int $storeId, string $asOfDate): array
+    public static function receivedDemandMaps(int $storeId, string $asOfDate, bool $tanpaOpname = false): array
     {
         $K = fn($i, $p) => self::key($i, $p);
         $recv = []; $dem = [];
@@ -36,6 +40,10 @@ class StockBalanceService
         foreach (MutationItem::whereHas('mutation', fn($q) =>
                     $q->where('destination_store_id', $storeId)->where('status', 'confirmed')
                       ->whereRaw(StockRecognition::sqlMasuk() . ' <= ?', [$asOfDate])
+                      ->when($tanpaOpname, fn($q) => $q->where(fn($w) => $w
+                          ->where('type', '<>', 'opening_stock')
+                          ->orWhereNull('notes')
+                          ->orWhere('notes', 'not like', 'Auto-generated dari Opname #%')))
                 )
                 ->selectRaw('ingredient_id, packaging_id, SUM(total_in_base) t')
                 ->groupBy('ingredient_id', 'packaging_id')->get() as $r) {
@@ -86,7 +94,7 @@ class StockBalanceService
         }
 
         // Opname approved: selisih NEGATIF ikut mengurangi stok
-        foreach (OpnameItem::query()
+        if (!$tanpaOpname) foreach (OpnameItem::query()
                 ->join('opnames', 'opnames.id', '=', 'opname_items.opname_id')
                 ->where('opnames.store_id', $storeId)->where('opnames.status', 'approved')
                 ->where('opnames.opname_date', '<=', $asOfDate)
@@ -97,6 +105,61 @@ class StockBalanceService
         }
 
         return [$recv, $dem];
+    }
+
+    /**
+     * STOK SISTEM untuk Stok Opname — PACK UTUH, per (bahan × kemasan) per tanggal.
+     *
+     * Berpatokan pada opname approved TERAKHIR yang periodenya berakhir sebelum
+     * $asOfDate: Dus + Pack fisik opname itu (eceran pcs/gr DIBUANG), lalu + masuk
+     * − keluar − pemakaian − waste sesudah akhir periodenya. Sama persis dengan cara
+     * Pencatatan Harian menghitung stok awal/akhir.
+     *
+     * Kenapa tidak dari sisa batch FIFO: sisa batch bisa berisi pecahan pack
+     * (eceran dari batch penyesuaian opname, sisa pack yang sudah dibuka) yang
+     * tersebar di beberapa batch. Dijumlah, pecahan itu bisa genap jadi "1 pack"
+     * yang fisiknya tidak pernah ada — SO lalu menampilkan selisih −1 pack palsu
+     * padahal Pencatatan Harian sudah 0.
+     *
+     * @return array<string,float>|null  key "ingId-pkgId"; null = belum ada opname
+     *                                   approved sebagai patokan (pakai cara lama).
+     */
+    public static function sistemPackUtuh(int $storeId, string $asOfDate): ?array
+    {
+        $acuan = null; $batas = null;
+        foreach (Opname::where('store_id', $storeId)->where('status', 'approved')
+                    ->get(['id', 'period_month', 'period_year', 'period_type']) as $o) {
+            $akhir = $o->akhirPeriode()->toDateString();
+            if ($akhir >= $asOfDate) continue;
+            if ($batas === null || $akhir > $batas || ($akhir === $batas && $o->id > $acuan->id)) {
+                $acuan = $o; $batas = $akhir;
+            }
+        }
+        if (!$acuan) return null;
+
+        $saldo = [];
+        foreach (OpnameItem::with('packaging')->where('opname_id', $acuan->id)->get() as $i) {
+            $pkg = $i->packaging;
+            $ptb = $pkg ? (float) $pkg->pack_to_base : 0;
+            $qty = ($pkg && $ptb > 0)
+                ? (int) ($i->physical_crate ?? 0) * (float) $pkg->crate_to_pack * $ptb
+                  + (int) ($i->physical_pack ?? 0) * $ptb
+                : (float) $i->physical_qty;
+            $k = self::key($i->ingredient_id, $i->packaging_id);
+            $saldo[$k] = ($saldo[$k] ?? 0) + $qty;
+        }
+
+        // Transaksi SESUDAH akhir periode patokan s/d $asOfDate = selisih dua peta.
+        [$recvNow, $demNow]   = self::receivedDemandMaps($storeId, $asOfDate, true);
+        [$recvAwal, $demAwal] = self::receivedDemandMaps($storeId, $batas, true);
+        $keys = array_unique(array_merge(array_keys($recvNow), array_keys($demNow)));
+        foreach ($keys as $k) {
+            $masuk  = (float) ($recvNow[$k] ?? 0) - (float) ($recvAwal[$k] ?? 0);
+            $keluar = (float) ($demNow[$k]  ?? 0) - (float) ($demAwal[$k]  ?? 0);
+            if (abs($masuk) < 0.0001 && abs($keluar) < 0.0001) continue;
+            $saldo[$k] = ($saldo[$k] ?? 0) + $masuk - $keluar;
+        }
+        return $saldo;
     }
 
     /** Saldo bertanda (boleh minus) per (bahan × kemasan) sampai tanggal tertentu. */
