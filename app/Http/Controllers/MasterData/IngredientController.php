@@ -217,6 +217,11 @@ class IngredientController extends Controller
 
     public function destroy(Ingredient $ingredient)
     {
+        // Komposisi MILIK bahan ini sendiri (parent_id = bahan ini, mis. resep bahan
+        // setengah jadi) BUKAN tanda "sudah dipakai" — itu bagian dari definisi bahannya
+        // dan ikut terhapus di bawah. Dulu ikut dicek, sehingga bahan setengah jadi yang
+        // belum pernah dipakai sama sekali tetap ditolak. Yang dicek hanya pemakaian
+        // oleh bahan LAIN (child_id).
         $hasData = \App\Models\MutationItem::where('ingredient_id', $ingredient->id)->exists()
             || \App\Models\Recipe::where('ingredient_id', $ingredient->id)->exists()
             || \App\Models\DailyUsage::where('ingredient_id', $ingredient->id)->exists()
@@ -224,10 +229,11 @@ class IngredientController extends Controller
             || \App\Models\StockLedger::where('ingredient_id', $ingredient->id)->exists()
             || \App\Models\StoreStock::where('ingredient_id', $ingredient->id)
                 ->where('stock_balance', '>', 0)->exists()
-            || IngredientComposition::where('child_id', $ingredient->id)
-                ->orWhere('parent_id', $ingredient->id)->exists()
-            || \App\Models\WasteLogItem::where('ingredient_id', $ingredient->id)->exists()
-            || \App\Models\ProductionLogItem::where('raw_ingredient_id', $ingredient->id)->exists();
+            || IngredientComposition::where('child_id', $ingredient->id)->exists()
+            || \App\Models\WasteLogItem::where('ingredient_id', $ingredient->id)
+                ->orWhere('source_ingredient_id', $ingredient->id)->exists()
+            || \App\Models\ProductionLogItem::where('raw_ingredient_id', $ingredient->id)->exists()
+            || \App\Models\ProductionLog::where('semi_finished_id', $ingredient->id)->exists();
 
         if ($hasData) {
             return back()->with(
@@ -237,9 +243,12 @@ class IngredientController extends Controller
             );
         }
 
-        // Hapus kemasan dulu (cascade-ish)
-        $ingredient->packagings()->delete();
-        $ingredient->delete();
+        DB::transaction(function () use ($ingredient) {
+            // Komposisi milik sendiri & kemasan ikut dihapus (cascade-ish)
+            IngredientComposition::where('parent_id', $ingredient->id)->delete();
+            $ingredient->packagings()->delete();
+            $ingredient->delete();
+        });
         return back()->with('success', 'Bahan dihapus.');
     }
 
