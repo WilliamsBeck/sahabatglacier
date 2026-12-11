@@ -196,6 +196,35 @@ class OpnameSistemPackUtuhTest extends TestCase
         \Carbon\Carbon::setTestNow();
     }
 
+    public function test_so_sudah_approved_stok_akhir_pencatatan_harian_tetap_sama_dgn_stok_sistem_so(): void
+    {
+        // Kasus live Peach Jam Tanjung Duren Nov 2026: SO approved, sistem 1 dus 9 pack,
+        // fisik 1 dus 10 pack. Dulu stok akhir Pencatatan Harian = fisik (1 dus 10 pack)
+        // sehingga tidak sama dgn stok sistem SO. Sekarang stok akhir = stok sistem SO.
+        \Carbon\Carbon::setTestNow('2026-12-11 10:00:00');
+        $so = Opname::forceCreate([
+            'store_id' => $this->toko->id, 'opname_date' => '2026-11-30', 'period_month' => 11, 'period_year' => 2026,
+            'period_type' => 'end_month', 'status' => 'approved', 'performed_by' => $this->admin->id,
+        ]);
+        OpnameItem::forceCreate([
+            'opname_id' => $so->id, 'ingredient_id' => $this->sendok->id, 'packaging_id' => $this->kemasan->id,
+            'system_qty' => 0, 'physical_crate' => 0, 'physical_pack' => 1, 'physical_base' => 0,
+            'physical_qty' => 50, 'variance' => 50,
+        ]);
+
+        $akhir = $this->actingAs($this->admin)
+            ->get(route('inventory.daily-ledger.index', ['store_id' => $this->toko->id, 'month' => 11, 'year' => 2026]))
+            ->assertOk()->viewData('closingBreakdown');
+        $this->assertEqualsWithDelta(0.0, (float) $akhir[$this->sendok->id][$this->kemasan->id], 0.0001);
+
+        // Stok awal Desember tetap = hitungan FISIK SO November (1 pack)
+        $awal = $this->actingAs($this->admin)
+            ->get(route('inventory.daily-ledger.index', ['store_id' => $this->toko->id, 'month' => 12, 'year' => 2026]))
+            ->assertOk()->viewData('tableData');
+        $this->assertEqualsWithDelta(50.0, (float) $awal[$this->sendok->id]['opening_base'], 0.0001);
+        \Carbon\Carbon::setTestNow();
+    }
+
     public function test_toko_tanpa_so_approved_tetap_memakai_cara_lama(): void
     {
         $this->assertNull(StockBalanceService::sistemPackUtuh($this->tokoLain->id, '2026-11-30'));

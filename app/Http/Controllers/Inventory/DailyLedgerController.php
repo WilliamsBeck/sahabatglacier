@@ -451,8 +451,13 @@ class DailyLedgerController extends Controller
         $closingBreakdown = [];
 
         // Cek opname end_month BULAN INI (yang sedang dilihat) — bukan bulan lalu.
-        // Jika sudah ada opname approved, stok akhir = physical opname (frozen snapshot),
-        // bukan FIFO remaining yang bisa tergeser oleh pemakaian bulan berikutnya.
+        // Jika sudah ada opname approved, stok akhir = "Stok Sistem" yang tercatat di SO
+        // itu (frozen snapshot) — angka yang SAMA PERSIS dengan kolom Stok Sistem di SO.
+        // Dulu = hitungan FISIK SO, sehingga stok akhir berbeda dgn stok sistem SO sebesar
+        // selisih SO (mis. Peach Jam Tanjung Duren Nov 2026: sistem 1 dus 9 pack, stok akhir
+        // 1 dus 10 pack). Hitungan fisik tetap dipakai sbg STOK AWAL bulan berikutnya.
+        // SO mode stok_awal (hitung awal toko) tidak punya stok sistem yang berarti →
+        // tetap pakai fisiknya.
         $currentMonthOpname = Opname::with('items.packaging')
             ->where('store_id', $storeId)
             ->where('period_month', $month)
@@ -462,8 +467,11 @@ class DailyLedgerController extends Controller
             ->first();
 
         if ($currentMonthOpname) {
+            $pakaiFisik = $currentMonthOpname->opname_mode === 'stok_awal';
             foreach ($currentMonthOpname->items as $item) {
-                $closingBreakdown[$item->ingredient_id][$item->packaging_id ?? 0] = $opnamePackedBase($item);
+                $closingBreakdown[$item->ingredient_id][$item->packaging_id ?? 0] = $pakaiFisik
+                    ? $opnamePackedBase($item)
+                    : round((float) $item->system_qty, 4);
             }
         } elseif ($isCurrentMonth) {
             $batchesGrouped = \App\Models\MutationItem::whereHas('mutation', fn($q) =>
